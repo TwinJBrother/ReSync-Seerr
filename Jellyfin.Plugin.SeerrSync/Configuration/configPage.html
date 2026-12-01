@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Seerr Sync</title></head>
+<body>
+<div id="SeerrSyncPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+  <div data-role="content">
+    <div class="content-primary">
+      <form id="SeerrSyncForm">
+        <div class="checkboxContainer checkboxContainer-withDescription">
+          <label class="emby-checkbox-label"><input id="Enabled" type="checkbox" is="emby-checkbox" /><span>Ativado</span></label>
+        </div>
+        <div class="inputContainer">
+          <input is="emby-input" id="SeerrUrl" type="text" label="URL do Seerr" />
+          <div class="fieldDescription">Ex.: http://localhost:5055</div>
+        </div>
+        <div class="inputContainer">
+          <input is="emby-input" id="SeerrApiKey" type="password" label="API key do Seerr" />
+        </div>
+        <div class="checkboxContainer checkboxContainer-withDescription">
+          <label class="emby-checkbox-label"><input id="DryRun" type="checkbox" is="emby-checkbox" /><span>Modo teste (so registra no log, nao apaga)</span></label>
+        </div>
+        <div class="checkboxContainer checkboxContainer-withDescription">
+          <label class="emby-checkbox-label"><input id="HealOn404" type="checkbox" is="emby-checkbox" /><span>Corrigir na hora quando um app recebe 404 de item removido</span></label>
+        </div>
+        <div class="inputContainer">
+          <input is="emby-input" id="GraceSeconds" type="number" min="0" label="Espera apos remocao (segundos)" />
+          <div class="fieldDescription">Evita agir em renomeacoes/upgrades, que removem e adicionam quase juntos.</div>
+        </div>
+        <div class="inputContainer">
+          <input is="emby-input" id="MaxDeletesPerRun" type="number" min="1" label="Maximo de limpezas por varredura" />
+        </div>
+        <div class="inputContainer">
+          <input is="emby-input" id="StormThreshold" type="number" min="1" label="Disjuntor: remocoes em 10 min que pausam tudo" />
+          <div class="fieldDescription">Protege contra NAS/disco fora do ar esvaziando a biblioteca.</div>
+        </div>
+        <button is="emby-button" type="submit" class="raised button-submit block"><span>Salvar</span></button>
+      </form>
+    </div>
+  </div>
+  <script type="text/javascript">
+    (function () {
+      var pluginId = 'b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11';
+      var page = document.querySelector('#SeerrSyncPage');
+      var q = function (id) { return page.querySelector('#' + id); };
+      page.addEventListener('pageshow', function () {
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+          q('Enabled').checked = c.Enabled;
+          q('SeerrUrl').value = c.SeerrUrl || '';
+          q('SeerrApiKey').value = c.SeerrApiKey || '';
+          q('DryRun').checked = c.DryRun;
+          q('HealOn404').checked = c.HealOn404;
+          q('GraceSeconds').value = c.GraceSeconds;
+          q('MaxDeletesPerRun').value = c.MaxDeletesPerRun;
+          q('StormThreshold').value = c.StormThreshold;
+          Dashboard.hideLoadingMsg();
+        });
+      });
+      q('SeerrSyncForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+          c.Enabled = q('Enabled').checked;
+          c.SeerrUrl = q('SeerrUrl').value;
+          c.SeerrApiKey = q('SeerrApiKey').value;
+          c.DryRun = q('DryRun').checked;
+          c.HealOn404 = q('HealOn404').checked;
+          c.GraceSeconds = parseInt(q('GraceSeconds').value, 10) || 0;
+          c.MaxDeletesPerRun = parseInt(q('MaxDeletesPerRun').value, 10) || 10;
+          c.StormThreshold = parseInt(q('StormThreshold').value, 10) || 25;
+          ApiClient.updatePluginConfiguration(pluginId, c).then(Dashboard.processPluginConfigurationUpdateResult);
+        });
+        return false;
+      });
+    })();
+  </script>
+</div>
+</body>
+</html>
