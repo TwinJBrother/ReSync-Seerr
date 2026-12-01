@@ -1,0 +1,113 @@
+
+name: Build Seerr Sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build plugin
+        run: |
+          dotnet publish Jellyfin.Plugin.SeerrSync/Jellyfin.Plugin.SeerrSync.csproj \
+            --configuration Release \
+            --output publish
+
+      - name: Package plugin
+        run: |
+          mkdir -p package
+          cp publish/Jellyfin.Plugin.SeerrSync.dll package/
+          cat > package/meta.json <<'EOF'
+          {
+            "guid": "b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11",
+            "name": "Seerr Sync",
+            "description": "Synchronizes Jellyfin removals with Seerr.",
+            "overview": "Cleans up obsolete Seerr media records.",
+            "owner": "TwinJBrother",
+            "category": "General"
+          }
+          EOF
+          cd package
+          zip -r ../SeerrSync_1.2.0.0.zip .
+          cd ..
+
+      - name: Calculate checksum and update manifest
+        run: |
+          CHECKSUM=$(md5sum SeerrSync_1.2.0.0.zip | cut -d ' ' -f 1)
+          TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          export CHECKSUM TIMESTAMP
+
+          python3 <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest_path = Path("manifest.json")
+          manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else []
+
+          plugin = next(
+              (p for p in manifest if p["guid"] == "b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11"),
+              None
+          )
+
+          if plugin is None:
+              plugin = {
+                  "guid": "b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11",
+                  "name": "Seerr Sync",
+                  "description": "Synchronizes Jellyfin removals with Seerr.",
+                  "overview": "Cleans up obsolete Seerr media records.",
+                  "owner": "TwinJBrother",
+                  "category": "General",
+                  "versions": []
+              }
+              manifest.append(plugin)
+
+          plugin["versions"] = [
+              v for v in plugin["versions"]
+              if v["version"] != "1.2.0.0"
+          ]
+
+          plugin["versions"].insert(0, {
+              "version": "1.2.0.0",
+              "targetAbi": "12.0.0.0",
+              "sourceUrl": "https://github.com/TwinJBrother/ReSync-Seerr/releases/download/v1.2.0.0/SeerrSync_1.2.0.0.zip",
+              "checksum": os.environ["CHECKSUM"],
+              "timestamp": os.environ["TIMESTAMP"],
+              "changelog": "Initial release of Seerr Sync 1.2.0.0"
+          })
+
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2.0.0
+          name: Seerr Sync 1.2.0.0
+          files: SeerrSync_1.2.0.0.zip
+          overwrite_files: true
+          make_latest: true
+
+      - name: Commit manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Seerr Sync plugin manifest"
+            git push
+          fi
