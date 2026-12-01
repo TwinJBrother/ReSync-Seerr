@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11",
+    "name": "Seerr Sync",
+    "description": "Synchronizes Jellyfin removals with Seerr.",
+    "overview": "Cleans up obsolete Seerr media records.",
+    "owner": "TwinJBrother",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.2.0.0",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/TwinJBrother/ReSync-Seerr/releases/download/v1.2.0.0/SeerrSync_1.2.0.0.zip",
+        "checksum": "f1fb9b0a9d4a5ddc08e1c372510fb0df",
+        "timestamp": "2026-12-01T02:57:00Z",
+        "changelog": "Initial release of Seerr Sync 1.2.0.0"
+      }
+    ]
+  }
+]
