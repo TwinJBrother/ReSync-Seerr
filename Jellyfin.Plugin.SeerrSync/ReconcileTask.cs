@@ -17,7 +17,7 @@ public class ReconcileTask : IScheduledTask
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         var outcome = await _engine.ReconcileAsync(progress, cancellationToken).ConfigureAwait(false);
-        if (outcome == SyncOutcome.Retry) _engine.ScheduleReconcile(TimeSpan.FromMinutes(2)); // Seerr fora do ar no boot
+        if (outcome == SyncOutcome.Retry) _engine.ScheduleReconcile(TimeSpan.FromMinutes(1)); // Seerr fora do ar (ex.: ainda subindo no boot)
         if (outcome == SyncOutcome.Aborted)
             throw new InvalidOperationException("Varredura abortada por seguranca; veja o log do Jellyfin.");
     }

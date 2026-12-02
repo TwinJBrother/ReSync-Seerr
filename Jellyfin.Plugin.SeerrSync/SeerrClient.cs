@@ -3,15 +3,9 @@ using System.Text.Json;
 
 namespace Jellyfin.Plugin.SeerrSync;
 
-/// <summary>Erro que repetir nao resolve (API key recusada, URL errada, resposta que nao e do Seerr).</summary>
-public sealed class SeerrPermanentException : Exception
-{
-    public SeerrPermanentException(string message) : base(message) { }
-}
-
 /// <summary>
-/// MediaStatus do Seerr. Numeros conferidos em servidor real (Seerr 3.4.1): 6 = BLOCKLISTED e 7 = DELETED,
-/// embora a spec publicada ainda diga 6 = DELETED.
+/// MediaStatus do Seerr. Numeros conferidos em servidor real (Seerr 3.4.1): 2 = PENDING, 3 = PROCESSING,
+/// 6 = BLOCKLISTED e 7 = DELETED, embora a spec publicada ainda diga 6 = DELETED.
 /// </summary>
 public static class SeerrStatus
 {
@@ -24,82 +18,92 @@ public static class SeerrStatus
     /// </summary>
     public static bool CanClear(int status, int status4k) =>
         Harmless(status) && Harmless(status4k) && (WasInLibrary(status) || WasInLibrary(status4k));
+
+    /// <summary>Ha pedido em andamento (pendente de aprovacao ou sendo baixado) em HD ou 4K.</summary>
+    public static bool InProgress(int status, int status4k) => status is 2 or 3 || status4k is 2 or 3;
 }
 
 /// <param name="ActiveRequests">Requests PENDING(1)/APPROVED(2) ligados a midia; null = o Seerr nao informou (so vem no detalhe).</param>
+/// <param name="Title">Nome do titulo (so vem no detalhe); usado apenas nos logs.</param>
 public record SeerrMedia(
     int Id, string? JellyfinMediaId, string? JellyfinMediaId4k, int? TmdbId, int? TvdbId,
-    string? MediaType, int Status, int Status4k, int? ActiveRequests);
+    string? MediaType, int Status, int Status4k, int? ActiveRequests, string? Title = null);
 
 public sealed class SeerrClient
 {
-    private readonly IHttpClientFactory _factory;
+    private const string Svc = "Seerr";
 
-    public SeerrClient(IHttpClientFactory factory) => _factory = factory;
+    private sealed record Conn(string Url, string Key, HttpClient Http);
 
-    private HttpClient Create(PluginConfiguration cfg)
+    private readonly object _lock = new();
+    private Conn? _conn;
+
+    /// <summary>Um unico HttpClient reutilizado; so e recriado se a URL ou a API key mudarem.</summary>
+    private HttpClient Http(PluginConfiguration cfg)
     {
-        var c = _factory.CreateClient();
-        c.BaseAddress = new Uri(cfg.SeerrUrl.TrimEnd('/') + "/api/v1/");
-        c.DefaultRequestHeaders.Add("X-Api-Key", cfg.SeerrApiKey);
-        c.Timeout = TimeSpan.FromSeconds(30);
-        return c;
+        var url = cfg.SeerrUrl;
+        var key = cfg.SeerrApiKey;
+
+        var c = _conn;
+        if (c is not null && string.Equals(c.Url, url, StringComparison.Ordinal) && string.Equals(c.Key, key, StringComparison.Ordinal))
+            return c.Http;
+
+        lock (_lock)
+        {
+            c = _conn;
+            if (c is not null && string.Equals(c.Url, url, StringComparison.Ordinal) && string.Equals(c.Key, key, StringComparison.Ordinal))
+                return c.Http;
+
+            if (!PluginConfiguration.TryNormalizeUrl(url, out var baseUri))
+                throw new ServicePermanentException("URL do Seerr invalida. Use algo como http://localhost:5055");
+
+            // O cliente antigo nao e descartado a forca (pode haver um request em voo); o GC cuida dele.
+            var http = ServiceHttp.Build(new Uri(baseUri, "api/v1/"), key, TimeSpan.FromSeconds(20));
+            _conn = new Conn(url, key, http);
+            return http;
+        }
     }
-
-    /// <summary>5xx, 408 e 429 sao transitorios (HttpRequestException); os demais 4xx nao melhoram sozinhos.</summary>
-    private static void Check(HttpResponseMessage r)
-    {
-        if (r.IsSuccessStatusCode) return;
-        var code = (int)r.StatusCode;
-        if (code is 408 or 429 or >= 500)
-            throw new HttpRequestException($"Seerr respondeu {code}", null, r.StatusCode);
-        throw new SeerrPermanentException(
-            $"Seerr respondeu {code} ({r.ReasonPhrase}). Confira a URL e a API key (precisa ser a do administrador).");
-    }
-
-    private static string? Str(JsonElement e, string n) =>
-        e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-
-    private static int? Int(JsonElement e, string n) =>
-        e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
 
     private static SeerrMedia? Parse(JsonElement m)
     {
-        if (m.ValueKind != JsonValueKind.Object || Int(m, "id") is not { } id) return null;
+        if (m.ValueKind != JsonValueKind.Object || ServiceHttp.Int(m, "id") is not { } id) return null;
 
+        // null = "nao sei" (a lista /media nao traz requests). O motor trata null como NAO seguro para agir.
         int? active = null;
         if (m.TryGetProperty("requests", out var rq) && rq.ValueKind == JsonValueKind.Array)
         {
             active = 0;
             foreach (var r in rq.EnumerateArray())
-                if (r.ValueKind == JsonValueKind.Object && Int(r, "status") is 1 or 2) active++;
+                if (r.ValueKind == JsonValueKind.Object && ServiceHttp.Int(r, "status") is 1 or 2) active++;
         }
 
         return new SeerrMedia(
-            id, Str(m, "jellyfinMediaId"), Str(m, "jellyfinMediaId4k"), Int(m, "tmdbId"), Int(m, "tvdbId"),
-            Str(m, "mediaType"), Int(m, "status") ?? 0, Int(m, "status4k") ?? 0, active);
-    }
-
-    private static JsonElement Root(JsonDocument doc)
-    {
-        if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            throw new SeerrPermanentException("Resposta inesperada do Seerr (nao e JSON de objeto). Confira a URL.");
-        return doc.RootElement;
+            id, ServiceHttp.Str(m, "jellyfinMediaId"), ServiceHttp.Str(m, "jellyfinMediaId4k"),
+            ServiceHttp.Int(m, "tmdbId"), ServiceHttp.Int(m, "tvdbId"), ServiceHttp.Str(m, "mediaType"),
+            ServiceHttp.Int(m, "status") ?? 0, ServiceHttp.Int(m, "status4k") ?? 0, active);
     }
 
     /// <summary>
     /// Detalhe de um titulo (kind: "tv" | "movie"). null = o Seerr nao tem registro de midia para ele.
     /// So o detalhe traz os requests; a listagem /media nao traz.
     /// </summary>
-    public async Task<SeerrMedia?> GetMediaInfoAsync(PluginConfiguration cfg, string kind, string tmdb, CancellationToken ct)
+    public async Task<SeerrMedia?> GetMediaInfoAsync(PluginConfiguration cfg, string kind, int tmdb, CancellationToken ct)
     {
-        using var c = Create(cfg);
-        using var resp = await c.GetAsync($"{kind}/{tmdb}", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (resp.StatusCode == HttpStatusCode.NotFound) return null;
-        Check(resp);
-        await using var s = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct).ConfigureAwait(false);
-        return Root(doc).TryGetProperty("mediaInfo", out var mi) ? Parse(mi) : null;
+        var http = Http(cfg);
+        using var resp = await http.GetAsync($"{kind}/{tmdb}", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (resp.StatusCode == HttpStatusCode.NotFound)
+        {
+            // 404 "de verdade" do Seerr e JSON; 404 em HTML = URL errada, nao "ja esta limpo".
+            if (!ServiceHttp.IsJson(resp)) throw new ServicePermanentException("O endereco do Seerr respondeu 404 sem ser JSON. Confira a URL.");
+            return null;
+        }
+
+        ServiceHttp.Check(resp, Svc);
+        using var doc = await ServiceHttp.ReadAsync(resp, Svc, ct).ConfigureAwait(false);
+        var root = ServiceHttp.RootObject(doc, Svc);
+        if (!root.TryGetProperty("mediaInfo", out var mi)) return null;
+        var media = Parse(mi);
+        return media is null ? null : media with { Title = ServiceHttp.Str(root, "name") ?? ServiceHttp.Str(root, "title") };
     }
 
     /// <summary>
@@ -109,37 +113,95 @@ public sealed class SeerrClient
     public async Task<List<SeerrMedia>> ListAllMediaAsync(PluginConfiguration cfg, CancellationToken ct)
     {
         var all = new List<SeerrMedia>();
-        const int take = 100;
+        var seen = new HashSet<int>();
+        const int take = 250;
         var skip = 0;
-        using var c = Create(cfg); // um cliente para todas as paginas
-        for (var guard = 0; guard < 5000; guard++) // trava contra laco infinito
+        var http = Http(cfg);
+
+        for (var guard = 0; guard < 2000; guard++) // trava contra laco infinito
         {
-            using var resp = await c.GetAsync($"media?take={take}&skip={skip}", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            Check(resp);
-            await using var s = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct).ConfigureAwait(false);
-            var root = Root(doc);
+            using var resp = await http.GetAsync($"media?take={take}&skip={skip}", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            ServiceHttp.Check(resp, Svc);
+            using var doc = await ServiceHttp.ReadAsync(resp, Svc, ct).ConfigureAwait(false);
+            var root = ServiceHttp.RootObject(doc, Svc);
 
             var got = 0;
             if (root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array)
                 foreach (var r in results.EnumerateArray())
                 {
                     got++;
-                    if (Parse(r) is { } m) all.Add(m);
+                    if (Parse(r) is { } m && seen.Add(m.Id)) all.Add(m);
                 }
 
             skip += got;
-            int? total = root.TryGetProperty("pageInfo", out var pi) && pi.ValueKind == JsonValueKind.Object ? Int(pi, "results") : null;
+            int? total = root.TryGetProperty("pageInfo", out var pi) && pi.ValueKind == JsonValueKind.Object ? ServiceHttp.Int(pi, "results") : null;
             if (got == 0 || (total is { } t && skip >= t)) break;
         }
+
         return all;
     }
 
     /// <summary>Equivale ao "Clear Data" (apaga o registro E os requests ligados a ele, em cascata).</summary>
     public async Task DeleteMediaAsync(PluginConfiguration cfg, int mediaId, CancellationToken ct)
     {
-        using var c = Create(cfg);
-        using var resp = await c.DeleteAsync($"media/{mediaId}", ct).ConfigureAwait(false);
-        if (resp.StatusCode != HttpStatusCode.NotFound) Check(resp);
+        var http = Http(cfg);
+        using var resp = await http.DeleteAsync($"media/{mediaId}", ct).ConfigureAwait(false);
+        if (resp.StatusCode != HttpStatusCode.NotFound) ServiceHttp.Check(resp, Svc);
+    }
+
+    // ------------------------------------------------------------------ botao "Testar conexao"
+
+    public static async Task<SeerrSyncTestResult> TestAsync(string? url, string? key, CancellationToken ct)
+    {
+        static SeerrSyncTestResult Fail(string message) => new() { Ok = false, Message = message };
+
+        if (!PluginConfiguration.TryNormalizeUrl(url, out var baseUri))
+            return Fail("URL invalida. Use algo como http://localhost:5055");
+        if (string.IsNullOrWhiteSpace(key))
+            return Fail("Informe a API key do Seerr.");
+
+        using var http = ServiceHttp.Build(new Uri(baseUri, "api/v1/"), key, TimeSpan.FromSeconds(8));
+        try
+        {
+            string? version = null;
+            using (var st = await http.GetAsync("status", ct).ConfigureAwait(false))
+            {
+                if (st.IsSuccessStatusCode && ServiceHttp.IsJson(st))
+                {
+                    using var sd = await ServiceHttp.ReadAsync(st, Svc, ct).ConfigureAwait(false);
+                    if (sd.RootElement.ValueKind == JsonValueKind.Object) version = ServiceHttp.Str(sd.RootElement, "version");
+                }
+            }
+
+            using var resp = await http.GetAsync("auth/me", ct).ConfigureAwait(false);
+            if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return Fail("API key recusada. Use a API key do administrador (Seerr > Configuracoes > Geral).");
+            if (!resp.IsSuccessStatusCode)
+                return Fail($"O endereco respondeu {(int)resp.StatusCode}. Confira a URL do Seerr.");
+            if (!ServiceHttp.IsJson(resp))
+                return Fail("O endereco respondeu, mas nao parece ser o Seerr (resposta nao e JSON).");
+
+            using var doc = await ServiceHttp.ReadAsync(resp, Svc, ct).ConfigureAwait(false);
+            var root = ServiceHttp.RootObject(doc, Svc);
+            var who = ServiceHttp.Str(root, "displayName") ?? ServiceHttp.Str(root, "username") ?? ServiceHttp.Str(root, "email") ?? "usuario";
+
+            // Permission: ADMIN = 2, MANAGE_REQUESTS = 16 (apagar midia exige um deles).
+            if (ServiceHttp.Int(root, "permissions") is { } p && (p & 2) == 0 && (p & 16) == 0)
+                return Fail($"API key valida ({who}), mas esse usuario nao e administrador nem gerencia requests.");
+
+            return new SeerrSyncTestResult { Ok = true, Version = version, Message = $"Conectado como {who}." };
+        }
+        catch (ServicePermanentException ex)
+        {
+            return Fail(ex.Message);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Fail("Tempo esgotado ao falar com o Seerr.");
+        }
+        catch (HttpRequestException ex)
+        {
+            return Fail($"Nao consegui conectar: {ex.Message}");
+        }
     }
 }

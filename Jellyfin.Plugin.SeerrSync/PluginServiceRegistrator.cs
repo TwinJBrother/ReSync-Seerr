@@ -10,7 +10,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        // Uma instancia serve ao servico em segundo plano, a tarefa agendada e o sensor de 404.
+        // Uma instancia de cada: o motor serve ao servico em segundo plano, a tarefa agendada, o sensor de 404 e a API.
+        serviceCollection.AddSingleton<SeerrClient>();
+        serviceCollection.AddSingleton<ArrHub>();
         serviceCollection.AddSingleton<SyncEngine>();
         serviceCollection.AddSingleton<IHostedService>(sp => sp.GetRequiredService<SyncEngine>());
         serviceCollection.AddSingleton<IStartupFilter, NotFoundSensor>();

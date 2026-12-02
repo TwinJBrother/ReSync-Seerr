@@ -1,52 +1,78 @@
-# Seerr Sync (Jellyfin) v1.2
+# Seerr Sync (Jellyfin) v1.4
 
-Quando uma serie/filme some do Jellyfin, limpa o registro "fantasma" no Seerr (o equivalente ao Clear Data),
-para o botao Request voltar sem ninguem abrir o Seerr.
+Quando uma série/filme é apagado no Jellyfin, o plugin acerta o resto sozinho, em tempo real (padrão: ~3 s):
 
-## Compilar (sem instalar .NET: so Docker)
+- **Seerr:** limpa o registro "fantasma" (o equivalente ao *Clear Data*), e o botão Request volta.
+- **Radarr / Sonarr:** remove o título de **todas** as instâncias configuradas que o tiverem, para não baixar de novo.
 
-    docker run --rm -v "$PWD":/src -w /src mcr.microsoft.com/dotnet/sdk:10.0 dotnet publish -c Release -o out
+Só séries inteiras e filmes. Episódio ou temporada apagado isoladamente não faz nada.
 
-Com o .NET 10 SDK instalado, e so `dotnet publish -c Release -o out`.
-O resultado e `out/Jellyfin.Plugin.SeerrSync.dll`. Copie so essa DLL para:
+## Compilar (sem instalar .NET: só Docker)
 
-- Docker: `/config/plugins/SeerrSync_1.2.0.0/`
-- Linux (pacote): `/var/lib/jellyfin/plugins/SeerrSync_1.2.0.0/`
+    ./build.sh
 
-Se ja havia a v1.1, APAGUE a pasta `SeerrSync_1.1.0.0` (duas versoes com o mesmo GUID conflitam). Reinicie o Jellyfin.
-Depois: Painel > Plugins > Seerr Sync > URL e API key do Seerr.
+Resultado: `dist/SeerrSync_1.4.0.0/Jellyfin.Plugin.SeerrSync.dll`. Copie só essa DLL para:
 
-## Primeiro uso (modo teste LIGADO por padrao)
+- Docker: `/config/plugins/SeerrSync_1.4.0.0/`
+- Linux (pacote): `/var/lib/jellyfin/plugins/SeerrSync_1.4.0.0/`
 
-1. Reinicie: a tarefa "Sincronizar Seerr com a biblioteca" roda sozinha no boot.
-2. Painel > Logs: procure `Seerr Sync` e `[DRY-RUN]`. Cada linha mostra status, jellyfinMediaId e requests ativos.
-3. Se a lista estiver certa, desmarque "Modo teste". Dai em diante e automatico.
+Apague a pasta de versões anteriores (`SeerrSync_1.3.0.0` etc.): mesmo GUID, conflitam. Reinicie o Jellyfin.
+Depois: Painel > Plugins > Seerr Sync. Preencha o Seerr e/ou adicione instâncias de Radarr/Sonarr (cada uma tem botão **Testar**).
 
-Se o Infinity Train NAO aparecer, antes de culpar o plugin abra o link "mediaUrl" dele (o mesmo que o Seerr usa em "Play on Jellyfin"):
-se a pagina abrir, o item EXISTE no Jellyfin e o plugin esta certo em nao tocar nele; o problema ali e outro.
+## Primeiro uso (dois modos teste, LIGADOS por padrão)
 
-## Gatilhos (um unico worker, sem timers nem polling)
+1. Painel > Logs: procure `Seerr Sync`, `[DRY-RUN] limparia no Seerr` e `[DRY-RUN] removeria de Radarr/Sonarr`.
+2. No Seerr, "requests ativos" tem que ser um número. Se aparecer `?`, o plugin se recusa a agir (e avisa no log).
+3. Quando as linhas estiverem certas, desligue cada modo teste separadamente. Radarr/Sonarr tem o seu: remover de lá
+   perde monitoramento, perfis e histórico do título.
 
-1. Remocao no Jellyfin -> limpa so aquele titulo apos GraceSeconds (15s). "Adicionado" de volta cancela.
-2. Cliente (Moonfin/Wholphin/web) recebe 404 em `/Items/{id}` -> o worker confere se o item morreu e, se sim, varre em ~2s.
-   Cooldown adaptativo (1 a 10 min).
-3. Boot, botao "Executar agora", 04:00 diario (rede de seguranca; editavel/removivel em Tarefas Agendadas),
-   falha do Seerr e fim do disjuntor -> varredura completa.
+## Como decide (remoção no Jellyfin)
 
-## Seguranca (todas precisam valer para limpar)
+1. Espera `GraceSeconds` (3 s). Se o título voltar (upgrade/renomeação), cancela.
+2. Confere de novo na biblioteca por TMDB **e** TVDB. Se existir sob outro id, não faz nada.
+3. **Seerr** (se configurado): consulta o título; se houver request pendente/aprovado ou download em andamento,
+   **nada é feito em nenhum serviço**. Se o Seerr não informar os requests, também não (fail-closed).
+   Senão, limpa o registro (todas as travas da v1.3: status, links ausentes, etc.).
+4. **Radarr/Sonarr** (se configurados): para cada instância do tipo certo, procura o título (Radarr por TMDB; Sonarr por TVDB, ou
+   TMDB se faltar TVDB) e remove onde existir. Padrão: **sem apagar arquivos** e **sem lista de exclusão**.
+   Se os arquivos de vídeo ainda existirem no disco, não remove (o Jellyfin só "perdeu" o item); a leitura do disco
+   roda fora do worker e com prazo de 8 s, então um NAS travado não congela o plugin.
 
-- Status no Seerr ja "disponivel/parcial/deletado" e SEM Pending/Processing/Blocklisted (HD ou 4K).
-- Todo link do Jellyfin guardado no Seerr aponta para item que nao existe (conferido no conjunto vivo e item a item).
-- O titulo nao existe na biblioteca sob outro id (renomeacao pelo Sonarr/Radarr), conferido por TMDB e TVDB.
-- Sem request pendente/aprovado: o DELETE do Seerr apaga requests em cascata, entao request vivo bloqueia a limpeza.
-- Disjuntor: mais de StormThreshold remocoes em 10 min pausa a limpeza por evento por 1h.
-- Varredura aborta se a biblioteca vier vazia ou se achar mais candidatas que MaxDeletesPerRun (padrao 10).
-- API key recusada / URL errada: erro claro no log, sem ficar repetindo. Seerr fora do ar: tenta de novo com intervalos crescentes.
+Radarr/Sonarr só reagem a **remoção real** (evento). O sensor de 404, a varredura do boot e a diária mexem só no Seerr.
+Sem Seerr configurado, o plugin remove do Radarr/Sonarr sem poder conferir requests: use por sua conta e risco.
+
+## Gatilhos (um worker, sem timers nem polling)
+
+1. Remoção no Jellyfin → Seerr + Radarr/Sonarr (acima).
+2. App recebe 404 em `/Items/{id}` → resolve o título pelo índice Jellyfin→Seerr e limpa só ele no Seerr, sem varrer.
+3. Boot / "Executar agora" / 04:00 diário / disjuntor / falhas → varredura completa do Seerr (Jellyfin e Seerr em paralelo).
+
+## Segurança
+
+- Disjuntor: mais de `StormThreshold` remoções em 10 min pausa tudo por 1 h (eventos dessa janela **não** são reprocessados
+  no Radarr/Sonarr; o Seerr é acertado depois por uma varredura com teto).
+- Varredura do Seerr aborta com biblioteca vazia ou mais de `MaxDeletesPerRun` candidatas (o log lista as candidatas).
+- Erro permanente (API key/URL/resposta que não é JSON): pausa de 10 min do serviço (por instância no Radarr/Sonarr),
+  sem martelar. Erro passageiro (429/5xx/rede): tenta de novo com intervalos crescentes e respeita `Retry-After`.
+- Tudo é idempotente: repetir um trabalho que falhou no meio não causa dano.
+- Conexão HTTP persistente (keep-alive) por serviço; recriada só se URL/API key mudarem.
+
+## Custo
+
+Ocioso: zero. Por requisição ao Jellyfin: uma comparação de status. Por 404: no máximo um lookup (mesmo id ignorado por 10 min).
+Por remoção: 1 consulta local + 2 chamadas ao Seerr + 2 por instância que tiver o título.
 
 ## Limites conhecidos
 
-- NAO foi compilado nem testado em servidor real. Use o modo teste e leia o log antes de ativar.
-- Clear Data apaga tambem os requests CONCLUIDOS daquela midia (historico). Nao ha caminho mais suave confirmado na API.
-- Se a serie continuar no Sonarr/Radarr, o scan do Seerr pode recriar o registro depois.
-- Link antigo com o titulo ja re-adicionado sob outro id: o plugin nao mexe; quem religa e o scan do proprio Seerr.
-- O sensor de 404 depende do Jellyfin aceitar um IStartupFilter de plugin; se nao aceitar, so ele para.
+- **NÃO foi compilado nem testado em servidor real.** Use os modos teste e leia o log. Feito para Jellyfin 12 (.NET 10).
+- Clear Data apaga também os requests CONCLUÍDOS daquela mídia (histórico).
+- Remover do Radarr/Sonarr é irreversível para o monitoramento/histórico (o título pode ser readicionado manualmente).
+- Séries só com TMDB e sem TVDB são achadas no Sonarr listando todas as séries (uma chamada maior, só nesse caso).
+- Remoção em massa legítima (acima do disjuntor ou do teto) é bloqueada de propósito.
+- O sensor de 404 depende do Jellyfin aceitar um `IStartupFilter` de plugin; se não aceitar, só ele para.
+
+## O que mudou da v1.3
+
+Integração com Radarr/Sonarr (várias instâncias, modo teste próprio, trava de arquivos no disco, painel e botão Testar por instância) ·
+Seerr agora opcional · requests em andamento bloqueiam também o Radarr/Sonarr · camada HTTP única para os três serviços ·
+conferência da biblioteca por TMDB e TVDB juntos · remoção sem TMDB resolvida pelo índice.
