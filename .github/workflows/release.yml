@@ -1,0 +1,121 @@
+name: Release
+
+# Pelo site do GitHub: Actions > Release > Run workflow > informe a versao (ex.: 1.4.0.0).
+# O workflow cria a tag, compila, monta o zip, publica o release e atualiza o manifest.json sozinho.
+# (Tambem funciona empurrando uma tag v1.4.0.0.)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versao com 4 numeros (ex.: 1.4.0.0)'
+        required: true
+        default: '1.4.0.0'
+      changelog:
+        description: 'Texto do changelog (opcional)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GUID: b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11
+      TARGET_ABI: 12.0.0.0
+      INPUT_VERSION: ${{ inputs.version }}
+      INPUT_CHANGELOG: ${{ inputs.changelog }}
+    steps:
+      - name: Checkout (tag)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VER="${INPUT_VERSION#v}"
+            TAG="v${VER}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VER="${TAG#v}"
+          fi
+          case "$VER" in
+            [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "A versao precisa ter 4 numeros, ex.: 1.4.0.0 (recebido: $VER)"; exit 1 ;;
+          esac
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          dotnet publish Jellyfin.Plugin.SeerrSync/Jellyfin.Plugin.SeerrSync.csproj \
+            -c Release -o "$RUNNER_TEMP/out" \
+            -p:AssemblyVersion="$VER" -p:FileVersion="$VER"
+          test -f "$RUNNER_TEMP/out/Jellyfin.Plugin.SeerrSync.dll"
+
+      - name: Package (DLL + meta.json na raiz do zip)
+        run: |
+          TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          CHANGELOG="${INPUT_CHANGELOG:-}"
+          [ -n "$CHANGELOG" ] || CHANGELOG="$(git tag -l --format='%(contents:subject)' "$TAG")"
+          [ -n "$CHANGELOG" ] || CHANGELOG="Seerr Sync $VER"
+          jq -n --arg guid "$GUID" --arg abi "$TARGET_ABI" --arg ver "$VER" --arg ts "$TS" --arg log "$CHANGELOG" '{
+            category: "General",
+            changelog: $log,
+            description: "Limpa o Seerr e remove do Radarr/Sonarr o que for apagado no Jellyfin.",
+            guid: $guid,
+            name: "Seerr Sync",
+            overview: "Sincroniza remocoes do Jellyfin com Seerr, Radarr e Sonarr.",
+            owner: "TwinJBrother",
+            targetAbi: $abi,
+            timestamp: $ts,
+            version: $ver,
+            status: "Active",
+            autoUpdate: true,
+            assemblies: ["Jellyfin.Plugin.SeerrSync.dll"]
+          }' > "$RUNNER_TEMP/meta.json"
+          ZIP="$RUNNER_TEMP/SeerrSync_${VER}.zip"
+          zip -j "$ZIP" "$RUNNER_TEMP/out/Jellyfin.Plugin.SeerrSync.dll" "$RUNNER_TEMP/meta.json"
+          unzip -l "$ZIP"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+          echo "TS=$TS" >> "$GITHUB_ENV"
+          echo "SUM=$(md5sum "$ZIP" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          printf 'CHANGELOG<<EOF_CL\n%s\nEOF_CL\n' "$CHANGELOG" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "Seerr Sync $VER" --notes "$CHANGELOG"
+          fi
+
+      - name: Update manifest.json on main
+        run: |
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/SeerrSync_${VER}.zip"
+          git fetch origin main
+          git checkout -B main origin/main
+          jq --arg guid "$GUID" --arg v "$VER" --arg abi "$TARGET_ABI" --arg url "$URL" \
+             --arg sum "$SUM" --arg ts "$TS" --arg log "$CHANGELOG" '
+            map(if .guid == $guid
+                then .versions = ([{version:$v, targetAbi:$abi, sourceUrl:$url, checksum:$sum, timestamp:$ts, changelog:$log}]
+                                  + ((.versions // []) | map(select(.version != $v))))
+                else . end)' manifest.json > "$RUNNER_TEMP/manifest.json"
+          mv "$RUNNER_TEMP/manifest.json" manifest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "manifest: Seerr Sync $VER" || echo "manifest sem mudancas"
+          git push origin main
