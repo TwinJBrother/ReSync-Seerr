@@ -1,0 +1,23 @@
+name: Build
+
+# Compila a cada envio de codigo: um check verde significa que o plugin compila.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Jellyfin.Plugin.SeerrSync/**'
+  pull_request:
+    paths:
+      - 'Jellyfin.Plugin.SeerrSync/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build Jellyfin.Plugin.SeerrSync/Jellyfin.Plugin.SeerrSync.csproj -c Release
