@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versao (ex.: 1.5.0.0)"
+        description: "Versao (ex.: 2.0.0.0)"
         required: true
-        default: "1.5.0.0"
+        default: "2.0.0.0"
 permissions:
   contents: write
 jobs:
