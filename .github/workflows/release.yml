@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versao (ex.: 2.0.0.0)"
+        description: "Versao (ex.: 2.0.1.0)"
         required: true
-        default: "2.0.0.0"
+        default: "2.0.1.0"
 permissions:
   contents: write
 jobs:
@@ -38,7 +38,7 @@ jobs:
           gh release create "v$V" "SeerrSync_$V.zip" --title "Seerr Sync $V" --notes "Seerr Sync $V"
           [ -s manifest.json ] || jq -n --arg o "${REPO%%/*}" '[{guid:"b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11",name:"Seerr Sync",description:"Limpa o Seerr e remove do Radarr/Sonarr quando uma serie/filme e removido do Jellyfin.",overview:"Limpa o Seerr e remove do Radarr/Sonarr quando uma serie/filme e removido do Jellyfin.",owner:$o,category:"General",imageUrl:"",versions:[]}]' > manifest.json
           jq --arg v "$V" --arg url "$URL" --arg sum "$SUM" --arg ts "$TS" \
-            '.[0].versions = ([{version:$v,changelog:"Seerr Sync \($v)",targetAbi:"12.0.0.0",sourceUrl:$url,checksum:$sum,timestamp:$ts}] + ((.[0].versions // []) | map(select(.version != $v))))' \
+            '.[0].versions = ([{version:$v,changelog:"Seerr Sync \($v)",targetAbi:"12.0.1.0",sourceUrl:$url,checksum:$sum,timestamp:$ts}] + ((.[0].versions // []) | map(select(.version != $v))))' \
             manifest.json > manifest.tmp
           mv manifest.tmp manifest.json
           git config user.name "github-actions"
