@@ -10,4 +10,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet build Jellyfin.Plugin.SeerrSync/Jellyfin.Plugin.SeerrSync.csproj -c Release
+      - name: Compilar
+        run: |
+          PROJ=$(find . -name Jellyfin.Plugin.SeerrSync.csproj | head -n1)
+          [ -n "$PROJ" ] || { echo "ERRO: Jellyfin.Plugin.SeerrSync.csproj nao esta no repositorio. Arquivos encontrados:"; find . -not -path './.git/*' -type f | head -60; exit 1; }
+          echo "Projeto: $PROJ"
+          dotnet build "$PROJ" -c Release
