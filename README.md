@@ -36,8 +36,7 @@ The plugin **never deletes files**. Jellyfin deletes files when you remove them 
 - **There is no test mode (dry run).** The plugin performs real actions from the first removal. Removing a title from Radarr/Sonarr loses that title's monitoring and history.
 - **Safe first run:** leave Radarr/Sonarr instances **unchecked under "Enabled"** (only Seerr will be affected), or test with a disposable title.
 - **Manually reorganizing the library** (moving or renaming folders, changing paths)? Uncheck "Enabled" on the instances first, or disable the plugin in Jellyfin. See [Known limitations](#known-limitations).
-- **Verification status:** the plugin has already run on a real server. Removing a movie cleared it from Seerr and Radarr; removing a TV show cleared it from Seerr, and the Sonarr removal was fixed in 2.0.3 (awaiting a new test). The code has been reviewed by inspection and logic simulations. If anything behaves differently from what is described here, the Jellyfin log explains why (see [Troubleshooting](#troubleshooting)).
-
+  
 ## Requirements
 
 | Item | Version |
