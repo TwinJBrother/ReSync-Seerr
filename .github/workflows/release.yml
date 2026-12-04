@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versao (ex.: 2.0.2.0)"
+        description: "Version (e.g. 2.1.0.0)"
         required: true
-        default: "2.0.2.0"
+        default: "2.1.0.0"
 permissions:
   contents: write
 jobs:
@@ -16,18 +16,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Compilar
+      - name: Build
         env:
           V: ${{ inputs.version }}
         run: |
           set -e
-          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versao invalida: $V"; exit 1; }
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $V"; exit 1; }
           PROJ=$(find . -name Jellyfin.Plugin.SeerrSync.csproj | head -n1)
-          [ -n "$PROJ" ] || { echo "ERRO: Jellyfin.Plugin.SeerrSync.csproj nao esta no repositorio. Arquivos encontrados:"; find . -not -path './.git/*' -type f | head -60; exit 1; }
-          echo "Projeto: $PROJ"
+          [ -n "$PROJ" ] || { echo "ERROR: Jellyfin.Plugin.SeerrSync.csproj not found in the repository. Files found:"; find . -not -path './.git/*' -type f | head -60; exit 1; }
+          echo "Project: $PROJ"
           dotnet publish "$PROJ" -c Release -o out -p:AssemblyVersion=$V -p:FileVersion=$V
           (cd out && zip ../SeerrSync_$V.zip Jellyfin.Plugin.SeerrSync.dll)
-      - name: Publicar release e atualizar manifest
+      - name: Publish release and update manifest
         env:
           V: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
@@ -39,9 +39,9 @@ jobs:
           TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           gh release delete "v$V" --cleanup-tag --yes 2>/dev/null || true
           gh release create "v$V" "SeerrSync_$V.zip" --title "Seerr Sync $V" --notes "Seerr Sync $V"
-          [ -s manifest.json ] || jq -n --arg o "${REPO%%/*}" '[{guid:"b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11",name:"Seerr Sync",description:"Limpa o Seerr e remove do Radarr/Sonarr quando uma serie/filme e removido do Jellyfin.",overview:"Limpa o Seerr e remove do Radarr/Sonarr quando uma serie/filme e removido do Jellyfin.",owner:$o,category:"General",imageUrl:"",versions:[]}]' > manifest.json
+          [ -s manifest.json ] || jq -n --arg o "${REPO%%/*}" '[{guid:"b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11",name:"Seerr Sync",description:"Clears Seerr and removes the title from Radarr/Sonarr when a TV show/movie is removed from Jellyfin.",overview:"Clears Seerr and removes the title from Radarr/Sonarr when a TV show/movie is removed from Jellyfin.",owner:$o,category:"General",imageUrl:"",versions:[]}]' > manifest.json
           jq --arg v "$V" --arg url "$URL" --arg sum "$SUM" --arg ts "$TS" \
-            '.[0].versions = ([{version:$v,changelog:"Seerr Sync \($v)",targetAbi:"12.0.2.0",sourceUrl:$url,checksum:$sum,timestamp:$ts}] + ((.[0].versions // []) | map(select(.version != $v))))' \
+            '.[0].versions = ([{version:$v,changelog:"Seerr Sync \($v)",targetAbi:"12.0.3.0",sourceUrl:$url,checksum:$sum,timestamp:$ts}] + ((.[0].versions // []) | map(select(.version != $v))))' \
             manifest.json > manifest.tmp
           mv manifest.tmp manifest.json
           git config user.name "github-actions"

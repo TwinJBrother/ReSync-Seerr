@@ -1,0 +1,11 @@
+name: "Seerr Sync"
+guid: "b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11"
+version: "2.1.0.0"
+targetAbi: "12.0.3.0"
+framework: "net10.0"
+owner: "local"
+overview: "Clears Seerr and removes the title from Radarr/Sonarr when a TV show/movie is removed from Jellyfin."
+description: "Listens for library removals and clears the Seerr record (Clear Data) and the title from Radarr/Sonarr instances."
+category: "General"
+artifacts:
+  - "Jellyfin.Plugin.SeerrSync.dll"

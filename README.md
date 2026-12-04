@@ -1,276 +1,262 @@
-# Seerr Sync 2.0 — plugin para Jellyfin 12
+# Seerr Sync 2.0 — plugin for Jellyfin 12
 
-Quando você **remove uma série ou um filme do Jellyfin**, o plugin acerta o resto sozinho (padrão: cerca de 3 segundos depois):
+When you **remove a TV show or movie from Jellyfin**, the plugin takes care of the rest automatically (about 3 seconds later):
 
-- **Seerr:** limpa o registro da mídia (equivale ao *Clear Data*). O botão **Request** volta a aparecer.
-- **Radarr / Sonarr:** remove o título de **todas** as instâncias configuradas que o tiverem (filmes no Radarr, séries no Sonarr). Você pode ter quantas instâncias quiser.
+- **Seerr:** clears the media record (equivalent to *Clear Data*). The **Request** button becomes available again.
+- **Radarr / Sonarr:** removes the title from **every** configured instance that contains it (movies in Radarr, TV shows in Sonarr). You can have as many instances as you want.
 
-Só séries inteiras e filmes são tratados. Episódio ou temporada isolados são ignorados.
+Only entire TV shows and movies are handled. Individual episodes or seasons are ignored.
 
-> **Status:** esta versão foi escrita e revisada por leitura e por simulações da lógica, mas **ainda não foi compilada nem testada em um servidor real**. Veja [Antes de usar](#antes-de-usar).
-
----
-
-## Sumário
-
-1. [Antes de usar](#antes-de-usar)
-2. [Requisitos](#requisitos)
-3. [Instalação](#instalação)
-4. [Configuração](#configuração)
-5. [Como funciona](#como-funciona)
-6. [Travas de segurança](#travas-de-segurança)
-7. [Varredura do Seerr](#varredura-do-seerr)
-8. [Isolamento](#isolamento)
-9. [Custo e desempenho](#custo-e-desempenho)
-10. [Cenários comuns](#cenários-comuns)
-11. [Limitações conhecidas](#limitações-conhecidas)
-12. [Solução de problemas](#solução-de-problemas)
-13. [Compilar e publicar](#compilar-e-publicar)
-14. [Novidades da 2.0](#novidades-da-20)
-15. [Estrutura do código](#estrutura-do-código)
+The plugin **never deletes files**. Jellyfin deletes files when you remove them through its interface; the plugin only updates Seerr, Radarr, and Sonarr afterward.
 
 ---
 
-## Antes de usar
+## Table of contents
 
-- **Não existe modo teste (dry run).** O plugin age de verdade desde a primeira remoção. Remover do Radarr/Sonarr perde monitoramento e histórico daquele título.
-- **Primeira rodada segura:** deixe as instâncias do Radarr/Sonarr **desmarcadas em "Ativa"** (só o Seerr age), ou teste com um título descartável.
-- **Reorganizando a biblioteca à mão** (mover ou renomear pastas, trocar caminhos)? Desmarque "Ativa" nas instâncias antes, ou aumente a espera em *Avançado*. Veja [Limitações](#limitações-conhecidas).
-- **Sem compilação testada:** se o build no GitHub acusar erro `error CS...`, o problema é de código, não de configuração. Copie as linhas do erro para corrigir.
+1. [Before you start](#before-you-start)
+2. [Requirements](#requirements)
+3. [Installation](#installation)
+4. [Configuration](#configuration)
+5. [How it works](#how-it-works)
+6. [Safety protections](#safety-protections)
+7. [Seerr sweep](#seerr-sweep)
+8. [Isolation](#isolation)
+9. [Cost and performance](#cost-and-performance)
+10. [Common scenarios](#common-scenarios)
+11. [Known limitations](#known-limitations)
+12. [Troubleshooting](#troubleshooting)
+13. [Build and publish](#build-and-publish)
+14. [Version history](#version-history)
+15. [Code structure](#code-structure)
 
-## Requisitos
+---
 
-| Item | Versão |
+## Before you start
+
+- **There is no test mode (dry run).** The plugin performs real actions from the first removal. Removing a title from Radarr/Sonarr loses that title's monitoring and history.
+- **Safe first run:** leave Radarr/Sonarr instances **unchecked under "Enabled"** (only Seerr will be affected), or test with a disposable title.
+- **Manually reorganizing the library** (moving or renaming folders, changing paths)? Uncheck "Enabled" on the instances first, or disable the plugin in Jellyfin. See [Known limitations](#known-limitations).
+- **Verification status:** the plugin has already run on a real server. Removing a movie cleared it from Seerr and Radarr; removing a TV show cleared it from Seerr, and the Sonarr removal was fixed in 2.0.3 (awaiting a new test). The code has been reviewed by inspection and logic simulations. If anything behaves differently from what is described here, the Jellyfin log explains why (see [Troubleshooting](#troubleshooting)).
+
+## Requirements
+
+| Item | Version |
 |---|---|
-| Jellyfin | 12.x (ABI `12.0.2.0`) |
-| .NET (para compilar) | 10.0 |
-| Seerr | opcional; precisa de API key de administrador ou com permissão de gerenciar requests |
-| Radarr / Sonarr | opcional; API v3, uma API key por instância |
+| Jellyfin | 12.x (ABI `12.0.0.0`) |
+| .NET (for building) | 10.0 |
+| Seerr | optional; administrator API key or one with permission to manage requests |
+| Radarr / Sonarr | optional; API v3, one API key per instance |
 
-O Seerr é opcional. Sem ele, o plugin só remove do Radarr/Sonarr, e **sem** a checagem de requests pendentes. Se você usa Seerr, configure-o.
+Seerr is optional. Without it, the plugin only removes titles from Radarr/Sonarr, and **does not** check for pending requests. If you use Seerr, configure it.
 
-## Instalação
+## Installation
 
-### Pelo repositório do Jellyfin (recomendado)
+### Through the Jellyfin repository (recommended)
 
-1. No Jellyfin: **Painel > Plugins > Repositórios > Adicionar**.
-2. URL do repositório:
+1. In Jellyfin: **Dashboard > Plugins > Repositories > Add**.
+2. Repository URL:
    `https://raw.githubusercontent.com/TwinJBrother/ReSync-Seerr/main/manifest.json`
-3. Vá em **Catálogo**, instale o **Seerr Sync** e **reinicie o Jellyfin**.
-4. Configure em **Painel > Plugins > Seerr Sync**.
+3. Go to **Catalog**, install (or update) **Seerr Sync**, and **restart Jellyfin**.
+4. Configure it under **Dashboard > Plugins > Seerr Sync**.
 
 ### Manual
 
-Copie `Jellyfin.Plugin.SeerrSync.dll` para a pasta de plugins (`plugins/SeerrSync_2.0.2.0/`; no Docker, `/config/plugins/`; no Linux, `/var/lib/jellyfin/plugins/`), **apague as pastas de versões anteriores** (mesmo GUID) e reinicie.
+Copy `Jellyfin.Plugin.SeerrSync.dll` into the plugins folder (`plugins/SeerrSync_2.1.0.0/`; in Docker, `/config/plugins/`; on Linux, `/var/lib/jellyfin/plugins/`), **delete folders from previous versions** (same GUID), and restart.
 
-## Configuração
+## Configuration
 
-Em **Painel > Plugins > Seerr Sync**:
+Under **Dashboard > Plugins > Seerr Sync**:
 
-### Geral
-- **Ativado:** liga/desliga o plugin inteiro.
+Everything is grouped under **Services**, with three collapsed sections (click to expand): **Seerr**, **Radarr**, and **Sonarr**. Each section title shows a summary (host or number of instances).
 
-### Seerr
-- **URL:** ex. `http://localhost:5055`. Aceita caminho base (`http://host/seerr`). Redirecionamentos (até 3) são seguidos **só dentro do mesmo servidor** (por exemplo caminho base ou http→https); para outro servidor, o erro mostra o destino e você informa essa URL.
-- **API key:** a do administrador (Seerr > Configurações > Geral).
-- **Testar conexão:** valida a URL, a key e a permissão (administrador ou gerenciar requests).
+- **Seerr:** URL (e.g. `http://localhost:5055`; if using a **Base URL**, include it: `http://host:5055/seerr`) and administrator API key (Seerr > Settings > General).
+- **Radarr** (movies) and **Sonarr** (TV shows): click **+ Add instance** as many times as needed. Each instance has **Name** (for identification only), **URL**, **API key**, **Enabled**, and **Remove**. If using a Base URL, include it in the URL (`http://10.0.0.5:8989/sonarr`); without it, the server redirects (307) and each call requires one extra request. Instances with **Enabled** unchecked are ignored.
+- **Add to import list exclusion:** prevents import lists from re-adding the removed title.
+- **Test connections:** tests Seerr and all enabled instances at once and shows **only failures**, along with the reason (or "All connected").
 
-### Radarr e Sonarr
-- **+ Adicionar instância:** cada instância aparece como uma linha **fechada** (nome, tipo e host). Clique na linha (setinha) para abrir e editar. Instâncias novas já nascem abertas; as salvas voltam fechadas.
-- Cada instância tem: **Tipo** (Radarr = filmes, Sonarr = séries), **Nome** (só para identificar), **URL**, **API key**, **Ativa** e os botões **Testar** e **Remover**.
-- Instâncias desmarcadas em "Ativa" são ignoradas (e aparecem como "desativada" no título da linha).
+To disable the plugin, use Jellyfin itself (Dashboard > Plugins). Fixed values, with no UI fields: 3-second wait after removal, maximum of 10 cleanups per sweep, and circuit breaker at 25 removals in 10 minutes.
 
-### Avançado (recolhido)
+## How it works
 
-| Opção | Padrão | O que faz |
-|---|---|---|
-| Não remover do Radarr/Sonarr se os vídeos ainda existirem | **ligado** | Protege contra o Jellyfin ter só "perdido" o item (falha de scan, NAS desmontado, upgrade do Radarr). |
-| Adicionar à lista de exclusão | desligado | Impede listas de importação de readicionarem o título. |
-| Espera após remoção (s) | 3 (0 a 300) | Tempo antes de agir; o título é conferido de novo na biblioteca. |
-| Máximo de limpezas por varredura | 10 | Acima disso a varredura do Seerr **aborta** por segurança. |
-| Disjuntor (remoções em 10 min) | 25 | Mais que isso pausa tudo por 1 hora. |
+Removal workflow, in order:
 
-## Como funciona
+1. Jellyfin reports that a TV show/movie was removed. Other item types are ignored immediately.
+2. The plugin waits **3 seconds**. Repeated removals of the same title within this period count as one (the latest one wins).
+3. **Checks the library again** using TMDB and TVDB. If the title still exists (rename, upgrade, another copy), nothing is done.
+4. **Seerr** (if configured): looks up the title.
+   - A pending/approved request, an ongoing download, or Seerr not providing request information means **nothing is done in any service**.
+   - If the title still exists through another link or ID, **nothing is done in any service**.
+   - If its status was already "available" and all links point to missing items, the record is **cleared**, then processing continues to Radarr/Sonarr.
+   - If Seerr does not know the title, or there is nothing to clear, processing continues only to Radarr/Sonarr.
+5. **Radarr/Sonarr** (if there is an active instance of the appropriate type):
+   - **Checks the disk (always):** if the video still exists, Jellyfin merely "lost" the item and the plugin leaves Radarr/Sonarr untouched. For a **movie**, it checks the file and, if the file is gone, its folder (Radarr upgrades replace the file). For a **TV show**, it checks the folder: if the folder is gone, the show is considered deleted. If there is no path, a read error, or the disk is slow (more than 8 seconds), the title is **kept**.
+   - Otherwise, it looks up the title in each instance and removes it: Radarr by **TMDB**; Sonarr by **TVDB** (or, if there is no TVDB, it lists the shows and matches by TMDB). Always uses `deleteFiles=false`.
+   - An error in one instance does not prevent the others from being processed.
 
-Fluxo de uma remoção, em ordem:
+**Retries:** transient errors (network, 408, 429, 5xx) are retried after 10 seconds, 30 seconds, 2 minutes, 5 minutes, 15 minutes, and 30 minutes. Permanent errors (rejected API key, incorrect URL, non-JSON response) are **not** retried. After all attempts are exhausted, the plugin schedules a sweep.
 
-1. O Jellyfin avisa que uma série/filme foi removido. Outros tipos são ignorados na hora.
-2. O plugin espera **a espera configurada** (3 s). Remoções repetidas do mesmo título dentro desse tempo contam como uma só (a mais recente vence).
-3. **Confere a biblioteca de novo** por TMDB e TVDB. Se o título existe (renomeação, upgrade, outra cópia), não faz nada.
-4. **Seerr** (se configurado): consulta o título.
-   - Request pendente/aprovado, download em andamento, ou Seerr sem informar os requests → **nada é feito em nenhum serviço**.
-   - O título ainda existe por outro link ou id → **nada em nenhum serviço**.
-   - Status já foi "disponível" e todos os links apontam para itens inexistentes → **limpa o registro** e segue para o Radarr/Sonarr.
-   - Seerr não conhece o título, ou não há o que limpar → segue só para o Radarr/Sonarr.
-5. **Radarr/Sonarr** (se houver instância ativa do tipo certo):
-   - Com a opção de proteção ligada, confere o disco: se o arquivo sumiu, olha a **pasta** (upgrades do Radarr trocam o arquivo). Havendo vídeo, mantém. Sem caminho, erro de E/S ou disco lento (mais de 8 s), **mantém**.
-   - Senão, procura o título em cada instância e o remove: Radarr por **TMDB**; Sonarr por **TVDB** (ou, sem TVDB, lista as séries e casa pelo TMDB).
-   - Erro em uma instância não impede as outras.
+**Without TMDB:** if the removed title has no TMDB ID and Seerr is configured, the plugin cannot look it up (Seerr is queried by TMDB only). In this case, it schedules a sweep instead of acting immediately.
 
-**Retentativas:** erros passageiros (rede, 408, 429, 5xx) repetem com intervalos de 10 s, 30 s, 2 min, 5 min, 15 min e 30 min. Erros permanentes (API key recusada, URL errada, resposta que não é JSON) **não** repetem. Esgotadas as tentativas, o plugin agenda uma varredura.
+All actions are **idempotent**: repeating a job that failed partway through does not cause damage.
 
-**Sem TMDB:** se o título removido não tem TMDB e há Seerr configurado, o plugin não consegue consultá-lo (o Seerr só é consultado por TMDB). Nesse caso agenda uma varredura em vez de agir direto.
+## Safety protections
 
-Todas as ações são **idempotentes**: repetir um trabalho que falhou no meio não causa dano.
-
-## Travas de segurança
-
-| Trava | Efeito |
+| Protection | Effect |
 |---|---|
-| Nova conferência na biblioteca após a espera | Renomeações e upgrades não disparam nada. |
-| Request vivo no Seerr | Nada é tocado em nenhum serviço. |
-| Seerr sem informar os requests | Mantém tudo (na dúvida, não age). |
-| Título ainda existe sob outro link/id | Mantém tudo. |
-| Status do Seerr em andamento/bloqueio | Não limpa o Seerr. |
-| Vídeos ainda no disco (ou pasta com vídeo) | Não remove do Radarr/Sonarr. |
-| Sem caminho / disco lento / erro de E/S | Não remove do Radarr/Sonarr. |
-| Biblioteca vazia na varredura | Varredura aborta. |
-| Candidatas acima do máximo | Varredura aborta e lista até 20 delas no log. |
-| **Disjuntor** (mais de 25 remoções em 10 min) | Cancela o que estava na espera, ignora novas remoções por 1 h e adia varreduras até o fim da pausa. |
-| Redirecionamentos | Seguidos (até 3) só no mesmo host. Outro host nunca recebe a API key nem o `DELETE`; o erro mostra o destino. |
-| 404 em HTML | Tratado como URL errada, não como "já removido". Só 404 em JSON conta como "já removido". |
+| Recheck the library after the wait | Renames and upgrades do not trigger actions. |
+| Active request in Seerr | Nothing is touched in any service. |
+| Seerr does not provide request information | Keeps everything (when in doubt, takes no action). |
+| Title still exists under another link/ID | Keeps everything. |
+| Seerr status is in progress/blocked | Does not clear Seerr. |
+| Videos still on disk | Does not remove from Radarr/Sonarr (always enabled; cannot be disabled). |
+| No path / slow disk / read error | Does not remove from Radarr/Sonarr. |
+| Plugin never deletes files | Radarr/Sonarr always receive `deleteFiles=false`. |
+| Empty library during a sweep | Sweep is aborted. |
+| More than 10 candidates | Sweep is aborted and up to 20 candidates are listed in the log. |
+| **Circuit breaker** (fixed: more than 25 removals in 10 minutes) | Cancels pending work, ignores new removals for 1 hour, and postpones sweeps until the pause ends. |
+| Redirects | Followed (up to 3) only on the same host. Another host never receives the API key or the `DELETE`; the error shows the destination. |
+| HTML 404 | Treated as an incorrect URL, not as "already removed". Only a JSON 404 counts as "already removed". |
 
-## Varredura do Seerr
+## Seerr sweep
 
-Limpa registros do Seerr cujos itens **não existem mais** no Jellyfin. Funciona como rede de segurança para o que aconteceu com o servidor desligado ou para eventos perdidos.
+Clears Seerr records whose items **no longer exist** in Jellyfin. It acts as a safety net for events that occurred while the server was off or for missed events.
 
-- **Quando roda:** na inicialização do Jellyfin e todo dia às **04:00**. Também manualmente em **Painel > Tarefas Agendadas > "Sincronizar Seerr com a biblioteca" > Executar agora**. Falhas ou o disjuntor também a agendam.
-- **Como decide:** lista as mídias do Seerr (250 por página), compara os links do Jellyfin com os itens que existem e reavalia **cada candidata** com o detalhe atualizado (que traz os requests) antes de limpar. As mesmas regras de segurança da remoção valem aqui.
-- **Só mexe no Seerr.** A varredura nunca remove nada do Radarr/Sonarr.
-- Se o Seerr estiver fora do ar (por exemplo, ainda subindo no boot), ela repete com intervalos crescentes.
+- **When it runs:** when Jellyfin starts and every day at **04:00**. It can also be run manually under **Dashboard > Scheduled Tasks > "Sync Seerr with library" > Execute now**. Failures or the circuit breaker also schedule it.
+- **How it decides:** lists Seerr media (250 per page), compares Jellyfin links with existing items, and rechecks **each candidate** using fresh details (which include requests) before clearing it. The same safety rules as regular removals apply.
+- **Only affects Seerr.** The sweep never removes anything from Radarr/Sonarr.
+- If Seerr is unavailable (for example, it is still starting during boot), the sweep retries with increasing intervals.
+- If there are no candidates, nothing is written to the log (except at debug level).
 
-## Isolamento
+## Isolation
 
-O plugin se liga ao Jellyfin em **quatro pontos**:
+The plugin connects to Jellyfin at **four points**:
 
-1. Um evento: **remoção** de item (`ItemRemoved`).
-2. Uma tarefa agendada: a varredura.
-3. Um endpoint, `SeerrSync/Test` (só administradores), usado pelos botões "Testar".
-4. Um serviço próprio (o motor), registrado sem substituir nenhum serviço do Jellyfin.
+1. One event: item **removal** (`ItemRemoved`).
+2. One scheduled task: the sweep.
+3. One endpoint, `SeerrSync/Test` (administrators only), used by the "Test connections" button.
+4. One dedicated service (the engine), registered without replacing any Jellyfin service.
 
-**Não** escuta itens adicionados ou atualizados, reprodução, sessões nem dados de usuário, e não adiciona middleware ou filtros. Portanto:
+It does **not** listen for added or updated items, playback, sessions, or user data, and it does not add middleware or filters. Therefore:
 
-- série nova, scan automático da biblioteca e refresh de metadados passam sem o plugin ver nada;
-- reprodução em TVs, desktops e transcodificação não passa pelo plugin.
+- new shows, automatic library scans, and metadata refreshes happen without the plugin seeing anything;
+- playback on TVs and desktops, and transcoding, do not go through the plugin.
 
-**O que ele altera:** só faz `DELETE` no Seerr e no Radarr/Sonarr, e só do título removido. No Jellyfin ele **apenas lê** (consulta ids na biblioteca). Não escreve, não move arquivos e não dispara scan. **O plugin nunca apaga arquivos:** ao Radarr/Sonarr ele sempre manda `deleteFiles=false`; apagar arquivos é com o Jellyfin.
+**What it changes:** it only sends `DELETE` requests to Seerr and Radarr/Sonarr, and only for the removed title. In Jellyfin it **only reads** (looks up IDs in the library). It does not write, move, or delete files, and does not trigger scans.
 
-**Segredos:** as API keys ficam na configuração do plugin (acessível a administradores) e **nunca** vão para o log.
+**Secrets:** API keys are stored in the plugin configuration (accessible to administrators) and are **never** written to the log.
 
-## Custo e desempenho
+## Cost and performance
 
-- **Ocioso: zero.** Sem timers, sem polling, sem handler por item adicionado, sem middleware.
-- **Por remoção:** uma tarefa curta, uma consulta local à biblioteca e poucas chamadas HTTP (2 ao Seerr + 2 por instância que tiver o título).
-- **Um único `HttpClient`** compartilhado pelos três serviços, com conexão persistente. Conexão com limite de 5 s e total de 20 s por chamada.
-- O manipulador do evento, que roda na thread do Jellyfin, só confere o tipo, valida e agenda; todo o trabalho pesado (rede e disco) acontece fora dela. A checagem de disco usa uma thread dedicada, para que um NAS travado não consuma threads do Jellyfin.
-- A velocidade percebida é a da rede e dos 3 s de espera, que existem de propósito.
+- **Idle: zero.** No timers, no polling, no handler for added items, no middleware.
+- **Per removal:** one short task, one local library lookup, and a few HTTP calls (2 to Seerr + 2 per instance containing the title).
+- **One shared `HttpClient`** for all three services, with persistent connections. 5-second connection timeout and 20-second total timeout per call.
+- The event handler, which runs on a Jellyfin thread, only checks the type, validates, and schedules work; all heavy work (network and disk) happens outside it. The disk check uses a dedicated thread so a stalled NAS does not consume Jellyfin threads.
+- Perceived speed depends on the network and the 3-second delay, which is intentional.
 
-## Cenários comuns
+## Common scenarios
 
-| Situação | O que acontece |
+| Situation | What happens |
 |---|---|
-| Você apaga um filme/série pela interface do Jellyfin (arquivos somem) | Em ~3 s: Seerr limpo e removido do Radarr/Sonarr (sem apagar arquivos). |
-| Há request pendente ou em download | Nada é tocado. |
-| Você renomeia/move um título e o Jellyfin o reencontra em até 3 s | Nada acontece. |
-| Radarr troca o arquivo (upgrade) | A trava da pasta mantém o filme no Radarr. |
-| Mesmo título em duas bibliotecas e você remove uma cópia | Nada acontece (a outra cópia é encontrada). |
-| Você remove uma biblioteca inteira | Se passar de 25 remoções em 10 min, o disjuntor pausa tudo. Os arquivos continuam no disco, então a proteção de disco também mantém o Radarr/Sonarr. |
-| NAS cai e o Jellyfin "perde" muitos itens | Disjuntor pausa por 1 h e cancela o que estava na espera. |
-| Seerr/Radarr/Sonarr fora do ar | Repete com intervalos crescentes; depois agenda varredura. |
-| API key errada | Erro claro no log; não repete. |
-| Série adicionada / scan automático / reprodução | Nenhum efeito. |
-| Jellyfin reinicia durante a espera de 3 s | O Radarr/Sonarr daquele título não é acertado; o Seerr é acertado na varredura do boot. |
+| You delete a movie/show through the Jellyfin interface (files disappear) | In about 3 seconds: Seerr is cleared and the title is removed from Radarr/Sonarr. |
+| There is a pending request or a download in progress | Nothing is touched. |
+| You rename/move a title and Jellyfin finds it again within 3 seconds | Nothing happens. |
+| Radarr replaces a movie file (upgrade) | The movie folder still contains a video: the movie stays in Radarr. |
+| The same title exists in two libraries and you remove one copy | Nothing happens (the other copy is found). |
+| You remove a Jellyfin library (files remain on disk) | Disk protection keeps Radarr/Sonarr unchanged. If more than 25 removals occur in 10 minutes, the circuit breaker also pauses everything. |
+| NAS goes down and Jellyfin "loses" many items | Circuit breaker pauses for 1 hour and cancels pending work. |
+| Seerr/Radarr/Sonarr is unavailable | Retries with increasing intervals; then schedules a sweep. |
+| Incorrect API key | Clear error in the log; no retry. |
+| Show added / automatic scan / playback | No effect. |
+| Jellyfin restarts during the 3-second wait | Radarr/Sonarr for that title are not updated; Seerr is handled by the startup sweep. |
 
-## Limitações conhecidas
+## Known limitations
 
-- **Reorganização manual:** mover ou renomear pastas pode ser lido como remoção se o Jellyfin demorar mais que a espera para reencontrar o título. O plugin não distingue isso de uma exclusão. Desmarque "Ativa" antes de reorganizar ou aumente a espera.
-- **Remoção em massa legítima** (mais de 25 em 10 min) aciona o disjuntor; o Seerr é acertado depois pela varredura, mas o Radarr/Sonarr **não**.
-- **Filmes soltos numa pasta com outros filmes:** a trava de pasta (para upgrades do Radarr) os mantém no Radarr. É conservador, não perigoso.
-- **Cópia sem TMDB/TVDB identificado** na biblioteca não é vista pelo plugin.
-- **Séries só com TMDB (sem TVDB)** são achadas no Sonarr listando todas as séries (uma chamada maior).
-- **Seerr antigo:** requests aprovados que nunca viram "concluídos" contam como ativos e impedem a limpeza. Versões atuais do Seerr marcam como concluídos.
-- **HTTPS com certificado autoassinado** falha na conexão; o plugin repetiria por cerca de 55 minutos. Na rede local, prefira `http`.
-- **Clear Data** apaga também o histórico de requests concluídos daquela mídia.
+- **Manual reorganization:** moving or renaming folders can be interpreted as a removal if Jellyfin takes longer than the wait period to find the title again and the files are no longer at the old path. The plugin cannot distinguish this from a deletion. Uncheck "Enabled" on the instances (or disable the plugin) before reorganizing.
+- **Legitimate bulk removal** (more than 25 in 10 minutes) triggers the circuit breaker; Seerr is updated later by the sweep, but Radarr/Sonarr are **not**.
+- **A movie placed directly in the library folder** (without its own folder): the parent folder contains other movies, so it is not automatically removed from Radarr. Radarr creates one folder per movie, so this is rare.
+- **A library copy without an identified TMDB/TVDB ID** is not detected by the plugin.
+- **Shows with only TMDB (no TVDB)** are found in Sonarr by listing all shows (one larger request).
+- **Older Seerr versions:** approved requests that never become "completed" count as active and prevent cleanup. Current Seerr versions mark them as completed.
+- **HTTPS with a self-signed certificate** fails to connect; the plugin would retry for about 55 minutes. On a local network, prefer `http`.
+- **Clear Data** also deletes the completed request history for that media.
 
-## Solução de problemas
+## Troubleshooting
 
-Os logs do plugin ficam no log do Jellyfin (Painel > Logs). Mensagens úteis:
+Plugin logs are in the Jellyfin log (Dashboard > Logs), with the prefix `Jellyfin.Plugin.SeerrSync.SyncEngine`. Useful messages:
 
-| Mensagem | Significado |
+| Message | Meaning |
 |---|---|
-| `Seerr limpo: '...'` | Registro limpo no Seerr. |
-| `Removido de Radarr '...': '...'` | Título removido dessa instância. |
-| `... mantido em todos os servicos` | Uma trava impediu qualquer ação (o motivo vem na mesma linha). |
-| `os arquivos ainda existem no disco` | A proteção de disco manteve o Radarr/Sonarr. |
-| `DISJUNTOR: mais de N remocoes...` | Remoções em massa; plugin pausado por 1 h. |
-| `Varredura abortada: ...` | Biblioteca vazia ou candidatas acima do máximo. |
-| `... respondeu 401/403` | API key recusada ou sem permissão. |
-| `... redirecionou para <URL>; use essa URL` | O redirecionamento era para outro host (ou passou de 3 saltos); informe a URL indicada, com o caminho base se houver. |
-| `a resposta nao e JSON` | URL errada ou proxy no meio. |
-| `... (tentarei de novo)` | Erro passageiro; haverá nova tentativa. |
+| `Seerr cleared: ...` | Record cleared in Seerr. |
+| `Removed from Radarr (name): ...` | Title removed from that instance. |
+| `... kept in all services` | A safety check prevented any action (the reason is on the same line). |
+| `files still exist on disk (or could not be checked)` | Disk protection kept Radarr/Sonarr unchanged. |
+| `CIRCUIT BREAKER: more than N removals...` | Bulk removals; plugin paused for 1 hour. |
+| `Sweep aborted: ...` | Library is empty or candidate count exceeds the maximum. |
+| `... returned 401/403` | API key rejected or insufficient permissions. |
+| `... redirected to <URL>; use that URL` | Redirect was to another host (or exceeded 3 hops); enter the indicated URL, including the base path if applicable. |
+| `response is not JSON` | Incorrect URL or an intermediate proxy. |
+| `... (will retry)` | Transient error; another attempt will be made. |
 
-**Nada acontece ao remover um título:**
-1. O plugin está **Ativado** e o Seerr ou ao menos uma instância está configurado e válido? (O log de inicialização avisa se estiver inativo.)
-2. Use os botões **Testar**.
-3. Procure no log a linha do título: provavelmente uma trava o manteve.
-4. O título tinha TMDB? Sem TMDB, com Seerr configurado, quem resolve é a varredura.
+**Nothing happens when removing a title:**
+1. Is the plugin enabled in Jellyfin, and is Seerr or at least one instance configured and valid? (The startup log reports if it is inactive.)
+2. Use **Test connections**.
+3. Look for the title's line in the log: a safety check probably kept it.
+4. Did the title have a TMDB ID? Without TMDB, when Seerr is configured, the sweep handles it.
 
-**O botão de teste dá erro após instalar:** reinicie o Jellyfin.
+**Seerr was cleared but Radarr/Sonarr was not:** check for the `files still exist on disk` line. If the title's folder really no longer exists, update the plugin (versions before 2.0.3 handled this incorrectly for TV shows).
 
-## Compilar e publicar
+**The test button reports an error after installation:** restart Jellyfin.
 
-### Pelo GitHub (sem instalar nada)
+## Build and publish
 
-O repositório tem dois workflows em `.github/workflows/`:
+### Through GitHub (no installation required)
 
-- **Build:** roda a cada envio e compila o plugin. Check verde = compila; se aparecer X vermelho, abra a execução e leia as linhas `error CS...`.
-- **Release:** em **Actions > Release > Run workflow**, informe a versão (ex.: `2.0.2.0`). Ele compila, cria o release com `SeerrSync_<versão>.zip` e atualiza o `manifest.json` (a versão nova entra na frente, as anteriores permanecem).
+The repository has two workflows in `.github/workflows/`:
 
-Se o Release falhar ao atualizar o manifesto por permissão: **Settings > Actions > General > Workflow permissions > Read and write permissions** e rode de novo.
+- **Build:** runs on every push and builds the plugin. Green check = build succeeded; if a red X appears, open the run and read the `error CS...` lines. It locates the `.csproj` anywhere in the repository.
+- **Release:** under **Actions > Release > Run workflow**, enter the version (e.g. `2.1.0.0`). It builds, creates the release with `SeerrSync_<version>.zip`, and updates `manifest.json` (the new version is placed first; previous versions remain).
 
-### Localmente
+If Release fails to update the manifest due to permissions: go to **Settings > Actions > General > Workflow permissions > Read and write permissions** and run it again.
+
+### Locally
+
+From inside the `Jellyfin.Plugin.SeerrSync` folder:
 
 ```
-./build.sh        # só Docker; gera dist/SeerrSync_2.0.2.0/Jellyfin.Plugin.SeerrSync.dll
+./build.sh        # Docker only; generates dist/SeerrSync_<version>/Jellyfin.Plugin.SeerrSync.dll
 ```
 
-Ou, com o SDK .NET 10: `dotnet publish Jellyfin.Plugin.SeerrSync.csproj -c Release`.
+Or, with the .NET 10 SDK: `dotnet publish -c Release`.
 
-## Novidades da 2.0
+## Version history
 
-Reescrita enxuta, com mudanças que quebram compatibilidade com a 1.x:
+- **2.1.0** — unified page under **Services** (Seerr, Radarr, and Sonarr collapsed) with one **Test connections** button that identifies failures. Removed from the UI: "Enabled" (use Jellyfin), wait time, maximum cleanups, and circuit breaker; these are now fixed values (3 seconds, 10, and 25). Existing settings remain valid; removed fields are ignored.
+- **2.0.4** — disk protection became fixed (always enabled); the option was removed from the UI and configuration.
+- **2.0.3** — fixed: removal of **TV shows** from Sonarr was skipped when the show's folder had already been deleted. Duplicate quotation marks were removed from logs.
+- **2.0.2** — removed the "Also delete files" option: the plugin never deletes files.
+- **2.0.1** — redirects are now followed within the same host (Base URL, http→https); redirect errors show the destination.
+- **2.0.0** — lean rewrite, with breaking changes compared with 1.x:
+  - **removed:** dry run, 404 sensor and index, status dashboard and endpoint, configuration migration, HTTP client cache, and per-instance lock (old configuration fields are ignored);
+  - **new:** code ~3x smaller (about 720 lines of C#, compared with ~2,100), collapsible instances, one HTTP client, one retry routine, one safety decision for removal and sweep, and a circuit breaker that cancels pending work.
 
-**Removido:** dry run (Seerr e Radarr/Sonarr), sensor de 404 e índice, painel e endpoint de status, migração de configuração, cache de clientes HTTP e bloqueio por instância. Campos antigos da configuração são ignorados.
-
-**Novo / melhor:**
-- código ~3x menor (cerca de 700 linhas de C#, contra ~2.100);
-- instâncias do Radarr/Sonarr recolhíveis e organizadas;
-- um único cliente HTTP, uma única rotina de tentativas e uma única decisão de segurança (`Judge`) para remoção e varredura;
-- nada é feito em nenhum serviço se o título ainda existe de outra forma;
-- a checagem de disco olha a pasta (upgrade do Radarr) e mantém quando não dá para conferir;
-- redirecionamentos só são seguidos dentro do mesmo host (a API key nunca vai para outro servidor);
-- 404 em HTML tratado como URL errada;
-- o disjuntor cancela o que estava na espera, e a varredura respeita a pausa;
-- verificação em disco em thread dedicada, fora do pool do Jellyfin.
-
-## Estrutura do código
+## Code structure
 
 ```
 .github/workflows/
-  build.yml                  compila a cada envio
-  release.yml                publica o release e atualiza o manifest.json
+  build.yml                  builds on every push
+  release.yml                publishes the release and updates manifest.json
 Jellyfin.Plugin.SeerrSync/
-  Plugin.cs                  plugin, configuração, registro de serviços, endpoint de teste
-  Clients.cs                 HTTP comum + clientes do Seerr, Radarr e Sonarr
-  SyncEngine.cs              motor: evento, fila com tentativas, regras de decisão, varredura, tarefa agendada
-  Configuration/configPage.html   página de configuração
+  Plugin.cs                  plugin, configuration, service registration, test endpoint
+  Clients.cs                 shared HTTP layer + Seerr, Radarr, and Sonarr clients
+  SyncEngine.cs              engine: event, retry queue, decision rules, sweep, scheduled task
+  Configuration/configPage.html   configuration page
   Jellyfin.Plugin.SeerrSync.csproj, build.yaml, build.sh
 ```
 
-Decisões de projeto, em uma linha cada:
+Project decisions, one line each:
 
-- **`Enqueue`:** única rotina de "depois de um atraso, com tentativas". Mesma chave = a mais recente vence (debounce e coalescência).
-- **`Judge`:** única decisão (manter tudo / só Radarr-Sonarr / limpar o Seerr), usada pela remoção e pela varredura.
-- **`Review`:** consulta o Seerr, decide e limpa; compartilhada pelos dois fluxos.
-- **`Fail`:** único tratamento de erro (repetir ou abortar).
-- **`Endpoint`:** o serviço alvo (nome, URL, key) viaja como um objeto em toda chamada HTTP.
+- **`Enqueue`:** the only "run after a delay, with retries" routine. Same key = latest call wins (debouncing and sweep coalescing).
+- **`Judge`:** the single decision (keep everything / Radarr-Sonarr only / clear Seerr), used by both removal and sweep.
+- **`Review`:** queries Seerr, decides, and clears; shared by both flows.
+- **`Fail`:** the single error handler (retry or abort).
+- **`Endpoint`:** the target service (name, URL, key) travels as one object through every HTTP call.

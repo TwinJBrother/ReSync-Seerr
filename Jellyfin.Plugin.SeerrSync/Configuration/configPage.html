@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Seerr Sync</title></head>
+<body>
+<div id="SeerrSyncPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+  <div data-role="content">
+    <div class="content-primary">
+      <style>
+        #SeerrSyncPage details { border: 1px solid rgba(128,128,128,.35); border-radius: 6px; padding: 0 1em; margin-bottom: .6em; }
+        #SeerrSyncPage summary { cursor: pointer; padding: .8em 0; font-weight: 500; }
+        #SeerrSyncPage summary small { opacity: .65; margin-left: .6em; font-weight: 400; }
+        #SeerrSyncPage details[open] > summary { margin-bottom: .6em; }
+        #SeerrSyncPage .i { border-top: 1px solid rgba(128,128,128,.25); padding-top: .6em; margin-bottom: 1em; }
+        #SeerrSyncPage .r { margin: .5em 0 1em; white-space: pre-line; }
+      </style>
+      <h2>Seerr Sync</h2>
+
+      <form id="F">
+        <h3>Services</h3>
+        <div class="fieldDescription" style="margin-bottom: 1em;">When a movie/TV show is removed from Jellyfin, its record is cleared from Seerr and the title is removed from every Radarr (movies) and Sonarr (TV shows) instance that contains it. Click to expand.</div>
+
+        <div id="S">
+          <details id="seerr">
+            <summary>Seerr<small></small></summary>
+            <div class="inputContainer">
+              <input is="emby-input" id="SeerrUrl" type="text" label="URL" />
+              <div class="fieldDescription">E.g.: http://localhost:5055 (base paths are supported, e.g. http://host/seerr)</div>
+            </div>
+            <div class="inputContainer">
+              <input is="emby-input" id="SeerrApiKey" type="password" label="API key" />
+              <div class="fieldDescription">Administrator API key (Seerr &gt; Settings &gt; General). Optional if you only use Radarr/Sonarr, but without it the plugin cannot check pending requests.</div>
+            </div>
+          </details>
+        </div>
+
+        <div class="checkboxContainer"><label class="emby-checkbox-label"><input id="ArrAddExclusion" type="checkbox" is="emby-checkbox" /><span>Add to the Radarr/Sonarr import list exclusion (prevents import lists from re-adding it)</span></label></div>
+
+        <button is="emby-button" type="button" id="TestAll" class="raised"><span>Test connections</span></button>
+        <div id="TestResult" class="fieldDescription r"></div>
+
+        <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
+      </form>
+    </div>
+  </div>
+  <script type="text/javascript">
+    (function () {
+      const pluginId = 'b7d3e1a2-5c4f-4e8a-9a61-3f2d7c9e0a11';
+      const page = document.querySelector('#SeerrSyncPage');
+      const q = id => page.querySelector('#' + id);
+      const g = (o, n) => o[n] ?? o[n[0].toLowerCase() + n.slice(1)]; // PascalCase or camelCase
+      const NAMES = { radarr: 'Radarr', sonarr: 'Sonarr' };
+      const PORT = { radarr: 7878, sonarr: 8989 };
+      const INST =
+        '<div class="inputContainer"><input is="emby-input" class="n" type="text" label="Name (for identification only)" /></div>' +
+        '<div class="inputContainer"><input is="emby-input" class="u" type="text" label="URL (e.g. http://localhost:%P)" /></div>' +
+        '<div class="inputContainer"><input is="emby-input" class="a" type="password" label="API key" /></div>' +
+        '<div class="checkboxContainer"><label class="emby-checkbox-label"><input class="e" type="checkbox" is="emby-checkbox" /><span>Enabled</span></label></div>' +
+        '<button is="emby-button" type="button" class="raised del"><span>Remove</span></button>';
+
+      Object.keys(NAMES).forEach(k => {
+        const d = document.createElement('details');
+        d.id = k;
+        d.innerHTML = `<summary>${NAMES[k]}<small></small></summary><div class="L"></div>` +
+          '<button is="emby-button" type="button" class="raised add" style="margin-bottom: 1em;"><span>+ Add instance</span></button>';
+        q('S').appendChild(d);
+      });
+
+      const v = (d, c) => d.querySelector('.' + c).value.trim();
+
+      // all instances on the page, of both types (the type comes from the group they are in)
+      const rows = () => [...page.querySelectorAll('.i')].map(d => ({
+        Kind: d.closest('details').id, Name: v(d, 'n'), Url: v(d, 'u'), ApiKey: v(d, 'a'), Enabled: d.querySelector('.e').checked
+      })).filter(r => r.Url || r.ApiKey);
+
+      // text beside each collapsed group title
+      const sum = () => {
+        let h = q('SeerrUrl').value.trim();
+        try { h = new URL(h).host; } catch { }
+        q('seerr').querySelector('small').textContent = q('SeerrApiKey').value.trim() ? '· ' + h : '· not configured';
+        Object.keys(NAMES).forEach(k => {
+          const n = q(k).querySelectorAll('.i').length;
+          q(k).querySelector('small').textContent = '· ' + (n ? n + (n > 1 ? ' instances' : ' instance') : 'none');
+        });
+      };
+
+      const add = (k, i = {}) => {
+        const d = document.createElement('div');
+        d.className = 'i';
+        d.innerHTML = INST.replace('%P', PORT[k]);
+        q(k).querySelector('.L').appendChild(d);
+        d.querySelector('.n').value = g(i, 'Name') || '';
+        d.querySelector('.u').value = g(i, 'Url') || '';
+        d.querySelector('.a').value = g(i, 'ApiKey') || '';
+        d.querySelector('.e').checked = g(i, 'Enabled') !== false;
+        sum();
+      };
+
+      ['input', 'change'].forEach(ev => q('S').addEventListener(ev, sum));
+
+      q('S').addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.classList.contains('add')) add(b.closest('details').id);
+        else if (b.classList.contains('del')) { b.closest('.i').remove(); sum(); }
+      });
+
+      // test everything at once and show only failures
+      q('TestAll').addEventListener('click', () => {
+        const box = q('TestResult');
+        const items = rows().filter(r => r.Enabled).map(r => ({ label: NAMES[r.Kind] + (r.Name ? ' (' + r.Name + ')' : ''), body: r }));
+        if (q('SeerrApiKey').value.trim()) items.unshift({ label: 'Seerr', body: { Kind: 'seerr', Url: q('SeerrUrl').value, ApiKey: q('SeerrApiKey').value } });
+        if (!items.length) { box.textContent = 'Nothing configured to test.'; return; }
+
+        box.textContent = 'Testing...';
+        Promise.all(items.map(it => ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('SeerrSync/Test'), data: JSON.stringify(it.body), contentType: 'application/json', dataType: 'json' }).then(
+          r => g(r, 'Ok') ? '' : '• ' + it.label + ': ' + g(r, 'Message'),
+          () => '• ' + it.label + ': could not call the test (restart Jellyfin after installing the plugin).'
+        ))).then(r => {
+          r = r.filter(Boolean);
+          box.textContent = r.length ? '✖ ' + r.length + ' of ' + items.length + ' with issue(s):\n' + r.join('\n') : '✔ All connected (' + items.length + ').';
+        });
+      });
+
+      page.addEventListener('pageshow', () => {
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(c => {
+          q('ArrAddExclusion').checked = !!c.ArrAddExclusion;
+          q('SeerrUrl').value = c.SeerrUrl || '';
+          q('SeerrApiKey').value = c.SeerrApiKey || '';
+          page.querySelectorAll('.L').forEach(l => { l.innerHTML = ''; });
+          (c.Arrs || []).forEach(i => add(String(g(i, 'Kind')).toLowerCase() === 'sonarr' ? 'sonarr' : 'radarr', i));
+          sum();
+          Dashboard.hideLoadingMsg();
+        });
+      });
+
+      q('F').addEventListener('submit', e => {
+        e.preventDefault();
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(c => {
+          c.ArrAddExclusion = q('ArrAddExclusion').checked;
+          c.SeerrUrl = q('SeerrUrl').value.trim();
+          c.SeerrApiKey = q('SeerrApiKey').value.trim();
+          c.Arrs = rows();
+          ApiClient.updatePluginConfiguration(pluginId, c).then(r => Dashboard.processPluginConfigurationUpdateResult(r));
+        });
+        return false;
+      });
+    })();
+  </script>
+</div>
+</body>
+</html>
