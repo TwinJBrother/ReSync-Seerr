@@ -60,7 +60,7 @@
       Object.keys(NAMES).forEach(k => {
         const d = document.createElement('details');
         d.id = k;
-        d.innerHTML = `<summary>${NAMES[k]}<small></small></summary><div class="L"></div>` +
+        d.innerHTML = '<summary>' + NAMES[k] + '<small></small></summary><div class="L"></div>' +
           '<button is="emby-button" type="button" class="raised add" style="margin-bottom: 1em;"><span>+ Add instance</span></button>';
         q('S').appendChild(d);
       });
