@@ -227,17 +227,6 @@ From inside the `Jellyfin.Plugin.SeerrSync` folder:
 
 Or, with the .NET 10 SDK: `dotnet publish -c Release`.
 
-## Version history
-
-- **2.1.0** — unified page under **Services** (Seerr, Radarr, and Sonarr collapsed) with one **Test connections** button that identifies failures. Removed from the UI: "Enabled" (use Jellyfin), wait time, maximum cleanups, and circuit breaker; these are now fixed values (3 seconds, 10, and 25). Existing settings remain valid; removed fields are ignored.
-- **2.0.4** — disk protection became fixed (always enabled); the option was removed from the UI and configuration.
-- **2.0.3** — fixed: removal of **TV shows** from Sonarr was skipped when the show's folder had already been deleted. Duplicate quotation marks were removed from logs.
-- **2.0.2** — removed the "Also delete files" option: the plugin never deletes files.
-- **2.0.1** — redirects are now followed within the same host (Base URL, http→https); redirect errors show the destination.
-- **2.0.0** — lean rewrite, with breaking changes compared with 1.x:
-  - **removed:** dry run, 404 sensor and index, status dashboard and endpoint, configuration migration, HTTP client cache, and per-instance lock (old configuration fields are ignored);
-  - **new:** code ~3x smaller (about 720 lines of C#, compared with ~2,100), collapsible instances, one HTTP client, one retry routine, one safety decision for removal and sweep, and a circuit breaker that cancels pending work.
-
 ## Code structure
 
 ```
